@@ -7,6 +7,8 @@ find_package(std_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(std_srvs REQUIRED)
 
+find_package(PkgConfig REQUIRED)
+
 pkg_check_modules(FREENECT REQUIRED libfreenect)
 
 include_directories(

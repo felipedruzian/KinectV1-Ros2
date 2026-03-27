@@ -12,6 +12,8 @@ find_package(sensor_msgs REQUIRED)
 find_package(image_transport REQUIRED)
 find_package(camera_info_manager REQUIRED)
 
+find_package(PkgConfig REQUIRED)
+
 pkg_check_modules(FREENECT REQUIRED libfreenect)
 
 include_directories(

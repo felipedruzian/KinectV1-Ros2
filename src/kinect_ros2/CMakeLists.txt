@@ -14,6 +14,8 @@ find_package(cv_bridge REQUIRED)
 find_package(class_loader REQUIRED)
 find_package(tf2_ros REQUIRED)
 find_package(geometry_msgs REQUIRED)
+find_package(ament_index_cpp REQUIRED)
+
 include_directories(${cv_bridge_INCLUDE_DIRS})
 
 # Freenect headers and libs
@@ -50,6 +52,7 @@ ament_target_dependencies(kinect_ros2_node
   class_loader
   tf2_ros
   geometry_msgs
+  ament_index_cpp
 )
 
 # Add this line to ensure cv_bridge headers are found

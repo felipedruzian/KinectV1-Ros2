@@ -18,6 +18,7 @@
   <depend>depth_image_proc</depend>
   <depend>class_loader</depend>
   <depend>rclcpp_components</depend>
+  <depend>ament_index_cpp</depend>
 
   <exec_depend>image_tools</exec_depend>
 
