@@ -1,6 +1,8 @@
 
 #include "kinect_ros2/ofxKinectExtras.h"
 #include "kinect_ros2/kinect_ros2_component.hpp"
+#include <sys/time.h>
+#include <thread>
 #include <ament_index_cpp/get_package_share_directory.hpp>
 #include <mutex>
 
@@ -15,7 +17,8 @@ namespace kinect_ros2
         depth_flag_(false),
         rgb_flag_(false),
         freenect_depth_pointer_(nullptr),
-        freenect_rgb_pointer_(nullptr)
+        freenect_rgb_pointer_(nullptr),
+        running_(false)
   {
     std::string pkg_share = ament_index_cpp::get_package_share_directory("kinect_ros2");
 
@@ -29,20 +32,13 @@ namespace kinect_ros2
         this, "kinect", "file://" + pkg_share + "/cfg/calibration_rgb.yaml");
 
     depth_info_ = depth_info_manager_->getCameraInfo();
-    depth_info_.header.frame_id = "kinect_depth";
+    depth_info_.header.frame_id = "kinect_depth_optical_frame";
 
     rgb_info_ = rgb_info_manager_->getCameraInfo();
-    rgb_info_.header.frame_id = "kinect_rgb";
+    rgb_info_.header.frame_id = "kinect_rgb_optical_frame";
 
     depth_pub_ = image_transport::create_camera_publisher(this, "depth/image_raw");
     rgb_pub_ = image_transport::create_camera_publisher(this, "image_raw");
-
-    // Initialize TF broadcaster and publish static transforms
-    static_tf_ = std::make_shared<tf2_ros::StaticTransformBroadcaster>(this);
-
-    // Identity transforms for now; replace with measured offsets/rotations when available.
-    publish_static_tf("base_link", "kinect_rgb", 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0);
-    publish_static_tf("base_link", "kinect_depth", 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0);
 
     if (freenect_init(&fn_ctx_, nullptr) < 0)
     {
@@ -102,8 +98,19 @@ tilt_sub_ = this->create_subscription<std_msgs::msg::Float64>(
         }
     });
 
-    if (freenect_set_depth_mode(fn_dev_,
-                                freenect_find_depth_mode(FREENECT_RESOLUTION_MEDIUM, FREENECT_DEPTH_MM)) < 0)
+    int video_mode_ret = freenect_set_video_mode(fn_dev_,
+        freenect_find_video_mode(FREENECT_RESOLUTION_MEDIUM, FREENECT_VIDEO_RGB));
+    RCLCPP_INFO(get_logger(), "freenect_set_video_mode returned: %d", video_mode_ret);
+    if (video_mode_ret < 0)
+    {
+      freenect_shutdown(fn_ctx_);
+      throw std::runtime_error("Failed to set RGB video mode");
+    }
+
+    int depth_mode_ret = freenect_set_depth_mode(fn_dev_,
+        freenect_find_depth_mode(FREENECT_RESOLUTION_MEDIUM, FREENECT_DEPTH_MM));
+    RCLCPP_INFO(get_logger(), "freenect_set_depth_mode returned: %d", depth_mode_ret);
+    if (depth_mode_ret < 0)
     {
       freenect_shutdown(fn_ctx_);
       throw std::runtime_error("Failed to set depth mode");
@@ -113,40 +120,42 @@ tilt_sub_ = this->create_subscription<std_msgs::msg::Float64>(
     freenect_set_video_callback(fn_dev_, rgb_cb_static);
     freenect_set_user(fn_dev_, this);
 
-    if (freenect_start_depth(fn_dev_) < 0 || freenect_start_video(fn_dev_) < 0)
-    {
-      freenect_shutdown(fn_ctx_);
-      throw std::runtime_error("Failed to start Kinect streams");
-    }
+    auto start_depth = [&]() {
+      int ret = freenect_start_depth(fn_dev_);
+      RCLCPP_INFO(get_logger(), "freenect_start_depth returned: %d", ret);
+      if (ret < 0) {
+        freenect_shutdown(fn_ctx_);
+        throw std::runtime_error("Failed to start Kinect depth stream");
+      }
+    };
+    auto start_video = [&]() {
+      int ret = freenect_start_video(fn_dev_);
+      RCLCPP_INFO(get_logger(), "freenect_start_video returned: %d", ret);
+      if (ret < 0) {
+        freenect_shutdown(fn_ctx_);
+        throw std::runtime_error("Failed to start Kinect video stream");
+      }
+    };
 
+    start_depth();
+    start_video();
+
+    running_ = true;
+    event_thread_ = std::thread(&KinectRosComponent::freenect_loop, this);
     timer_ = create_wall_timer(1ms, std::bind(&KinectRosComponent::timer_callback, this));
   }
 
   KinectRosComponent::~KinectRosComponent()
   {
     RCLCPP_INFO(get_logger(), "Shutting down Kinect...");
+    running_ = false;
+    if (event_thread_.joinable()) {
+      event_thread_.join();
+    }
     freenect_stop_depth(fn_dev_);
     freenect_stop_video(fn_dev_);
     freenect_close_device(fn_dev_);
     freenect_shutdown(fn_ctx_);
-  }
-
-  void KinectRosComponent::publish_static_tf(const std::string &parent, const std::string &child,
-                                             double x, double y, double z,
-                                             double qx, double qy, double qz, double qw)
-  {
-    geometry_msgs::msg::TransformStamped t;
-    t.header.stamp = now();
-    t.header.frame_id = parent;
-    t.child_frame_id = child;
-    t.transform.translation.x = x;
-    t.transform.translation.y = y;
-    t.transform.translation.z = z;
-    t.transform.rotation.x = qx;
-    t.transform.rotation.y = qy;
-    t.transform.rotation.z = qz;
-    t.transform.rotation.w = qw;
-    static_tf_->sendTransform(t);
   }
 
   void KinectRosComponent::depth_cb(void *depth_ptr)
@@ -191,9 +200,20 @@ tilt_sub_ = this->create_subscription<std_msgs::msg::Float64>(
     self->rgb_cb(rgb_ptr);
   }
 
+  void KinectRosComponent::freenect_loop()
+  {
+    while (running_ && rclcpp::ok()) {
+      timeval timeout{0, 100000};
+      int ret = freenect_process_events_timeout(fn_ctx_, &timeout);
+      if (ret < 0 && running_) {
+        RCLCPP_ERROR(get_logger(), "freenect_process_events failed: %d", ret);
+        break;
+      }
+    }
+  }
+
   void KinectRosComponent::timer_callback()
   {
-    freenect_process_events(fn_ctx_);
     auto stamp = now();
 
     {

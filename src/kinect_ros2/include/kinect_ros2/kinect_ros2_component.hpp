@@ -8,7 +8,9 @@
 #include <sensor_msgs/msg/camera_info.hpp>
 #include <libfreenect.h>
 #include <opencv2/opencv.hpp>
+#include <atomic>
 #include <mutex>
+#include <thread>
 #include <std_msgs/msg/float64.hpp>
 
 
@@ -32,6 +34,7 @@ private:
 rclcpp::Subscription<std_msgs::msg::Float64>::SharedPtr tilt_sub_;
 
   void timer_callback();
+  void freenect_loop();
 
   // Freenect context and device
   freenect_context * fn_ctx_;
@@ -57,16 +60,9 @@ rclcpp::Subscription<std_msgs::msg::Float64>::SharedPtr tilt_sub_;
   uint16_t * freenect_depth_pointer_;
   uint8_t * freenect_rgb_pointer_;
 
+  std::atomic_bool running_;
+  std::thread event_thread_;
   std::mutex mutex_;
-
-  // Static TF broadcaster
-  std::shared_ptr<tf2_ros::StaticTransformBroadcaster> static_tf_;
-
-  // Helper to publish static TFs
-  void publish_static_tf(const std::string & parent, const std::string & child,
-                         double x, double y, double z,
-                         double qx, double qy, double qz, double qw);
-
 
   // Static callbacks for libfreenect
   static void depth_cb_static(freenect_device * dev, void * depth_ptr, uint32_t timestamp);
