@@ -1,5 +1,42 @@
 # Kinect.V1 integration with ROS2 -- Sep-2025
 
+## Fork Talus-Droid — ROS 2 Jazzy
+
+A branch durável `ros2-jazzy-talus` deste fork mantém a adaptação usada pelo
+Talus-Droid em Raspberry Pi 4, Ubuntu Server 24.04 e ROS 2 Jazzy. O repositório
+`talus-droid` consome este driver como dependência externa por
+`talus-droid.repos`; correções do driver devem ser integradas aqui e depois
+fixadas por SHA no projeto do robô.
+
+O fluxo principal usa o nó unificado:
+
+```bash
+source /opt/ros/jazzy/setup.bash
+colcon build --symlink-install --packages-select kinect_ros2
+source install/setup.bash
+ros2 run kinect_ros2 kinect_ros2_node --disable-pointcloud
+```
+
+### Configuração dos streams
+
+O nó lê estas variáveis de ambiente antes de abrir o dispositivo:
+
+| Variável | Valores | Padrão | Finalidade |
+| --- | --- | --- | --- |
+| `TALUS_KINECT_STREAM_MODE` | `rgbd`, `rgb-only`, `video-only`, `depth-only` | `rgbd` | escolhe os streams ativos |
+| `TALUS_KINECT_STREAM_START_ORDER` | `depth-first`, `video-first` | `depth-first` | define a ordem de abertura |
+| `TALUS_KINECT_VIDEO_FORMAT` | `rgb`, `bayer` | `rgb` | escolhe formato e encoding do vídeo |
+| `TALUS_KINECT_DEPTH_FORMAT` | `mm`, `11bit`, `raw` | `mm` | escolhe profundidade métrica ou bruta |
+| `TALUS_KINECT_FREENECT_LOG_LEVEL` | `fatal`, `error`, `warning`, `notice`, `info`, `debug`, `spew` | `fatal` | controla o log do libfreenect |
+
+O driver também registra, a cada dois segundos, contadores de callbacks,
+publicações, descartes e idade do último frame de RGB e profundidade. Essa
+instrumentação permite separar falha de captura no libfreenect de atraso na
+publicação ROS.
+
+O restante deste README preserva a documentação original para ROS 2 Humble e
+para os nós modulares.
+
 This is a ROS2-based project designed to integrate and operate the Kinect v1 sensor using the libfreenect library. It provides a platform for accessing Kinect's audio, RGB, depth, tilt, and LED features within the ROS2 Humble environment, making it suitable for robotics and sensor-driven applications.
 
 > **Note:**  
@@ -165,5 +202,4 @@ ros2 run ros2_kinect_mic_node ros2_kinect_mic_node
 # Captures audio for 15 seconds and saves to mic_output.wav, while also trying to playing it back in real-time
 ros2 run ros2_tests mic_listener
 ```
-
 

@@ -8,7 +8,11 @@
 #include <sensor_msgs/msg/camera_info.hpp>
 #include <libfreenect.h>
 #include <opencv2/opencv.hpp>
+#include <atomic>
+#include <cstdint>
 #include <mutex>
+#include <string>
+#include <thread>
 #include <std_msgs/msg/float64.hpp>
 
 
@@ -26,12 +30,16 @@ public:
   ~KinectRosComponent();
 
 private:
-  // Timer
+  // Timers
   rclcpp::TimerBase::SharedPtr timer_;
+  rclcpp::TimerBase::SharedPtr diag_timer_;
+
   // Subscriber for tilt control
-rclcpp::Subscription<std_msgs::msg::Float64>::SharedPtr tilt_sub_;
+  rclcpp::Subscription<std_msgs::msg::Float64>::SharedPtr tilt_sub_;
 
   void timer_callback();
+  void diag_callback();
+  void freenect_loop();
 
   // Freenect context and device
   freenect_context * fn_ctx_;
@@ -57,16 +65,28 @@ rclcpp::Subscription<std_msgs::msg::Float64>::SharedPtr tilt_sub_;
   uint16_t * freenect_depth_pointer_;
   uint8_t * freenect_rgb_pointer_;
 
+  bool enable_depth_stream_;
+  bool enable_rgb_stream_;
+  std::string stream_mode_;
+  std::string stream_start_order_;
+  std::string video_format_;
+  std::string depth_format_;
+  std::string rgb_encoding_;
+  int rgb_cv_type_;
+
+  std::atomic_bool running_;
+  std::thread event_thread_;
+
+  std::atomic<uint64_t> depth_cb_count_;
+  std::atomic<uint64_t> rgb_cb_count_;
+  std::atomic<uint64_t> depth_cb_dropped_;
+  std::atomic<uint64_t> rgb_cb_dropped_;
+  std::atomic<uint64_t> depth_pub_count_;
+  std::atomic<uint64_t> rgb_pub_count_;
+  std::atomic<int64_t> last_depth_cb_ms_;
+  std::atomic<int64_t> last_rgb_cb_ms_;
+
   std::mutex mutex_;
-
-  // Static TF broadcaster
-  std::shared_ptr<tf2_ros::StaticTransformBroadcaster> static_tf_;
-
-  // Helper to publish static TFs
-  void publish_static_tf(const std::string & parent, const std::string & child,
-                         double x, double y, double z,
-                         double qx, double qy, double qz, double qw);
-
 
   // Static callbacks for libfreenect
   static void depth_cb_static(freenect_device * dev, void * depth_ptr, uint32_t timestamp);

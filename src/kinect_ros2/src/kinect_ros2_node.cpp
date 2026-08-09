@@ -4,6 +4,8 @@
 #include "ament_index_cpp/get_package_prefix.hpp"
 #include "rclcpp_components/node_factory.hpp"
 
+#include <string>
+
 std::vector<std::unique_ptr<class_loader::ClassLoader>> _loaders;
 std::vector<rclcpp_components::NodeInstanceWrapper> _node_wrappers;
 
@@ -47,6 +49,13 @@ rclcpp::node_interfaces::NodeBaseInterface::SharedPtr get_depth_image_proc_compo
 
 int main(int argc, char * argv[])
 {
+  bool enable_pointcloud = true;
+  for (int i = 1; i < argc; ++i) {
+    if (std::string(argv[i]) == "--disable-pointcloud") {
+      enable_pointcloud = false;
+    }
+  }
+
   rclcpp::init(argc, argv);
   rclcpp::executors::SingleThreadedExecutor exec;
 
@@ -56,7 +65,10 @@ int main(int argc, char * argv[])
   auto kinect_component = std::make_shared<kinect_ros2::KinectRosComponent>(options);
   exec.add_node(kinect_component);
 
-  auto depth_image_proc_component = get_depth_image_proc_component();
+  auto depth_image_proc_component = enable_pointcloud ? get_depth_image_proc_component() : nullptr;
+  if (!enable_pointcloud) {
+    RCLCPP_INFO(rclcpp::get_logger("kinect_ros2_node"), "Point cloud component disabled by CLI flag.");
+  }
   if (depth_image_proc_component) {
     exec.add_node(depth_image_proc_component);
   } else {
